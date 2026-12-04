@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pembuat Link Undangan</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --text:#2b2b2b; --muted:#6b6b6b; --line:#e2ded5; --accent:#4a6b8a; --wa:#1f9d55; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1f24; --card:#272a31; --text:#ececec; --muted:#a0a0a0; --line:#3a3e47; --accent:#7ea3c6; --wa:#2fb768; } }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); padding:20px }
+  .wrap { max-width:900px; margin:0 auto }
+  h1 { font-size:22px; margin:0 0 4px } p.sub { margin:0 0 18px; color:var(--muted) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px }
+  label { display:block; font-weight:600; margin:0 0 6px } small { color:var(--muted); font-weight:400 }
+  input, textarea { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; font:inherit }
+  textarea { resize:vertical; min-height:120px } .row { margin-bottom:14px } .row:last-child { margin-bottom:0 }
+  button { font:inherit; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; background:var(--accent); color:#fff }
+  button.wa { background:var(--wa) } button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent) }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px }
+  .scroll { overflow-x:auto } table { width:100%; border-collapse:collapse }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:middle }
+  td.link { word-break:break-all; font-size:13px; color:var(--muted); max-width:320px } td.act { white-space:nowrap }
+  .empty { color:var(--muted); padding:8px 0 }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pembuat Link Undangan</h1>
+  <p class="sub">Tempel daftar tamu, lalu salin link atau kirim langsung lewat WhatsApp.</p>
+
+  <div class="card">
+    <div class="row">
+      <label for="base">Alamat undangan</label>
+      <input id="base" value="https://undangan-revan.vercel.app/">
+    </div>
+    <div class="row">
+      <label for="names">Daftar tamu <small>— satu tamu per baris. Nomor HP boleh ditambahkan setelah koma, mis. <i>Budi Santoso, 08123456789</i></small></label>
+      <textarea id="names" placeholder="Budi Santoso, 08123456789&#10;Keluarga Bapak Andi&#10;Siti Aminah"></textarea>
+    </div>
+    <div class="row">
+      <label for="tpl">Pesan WhatsApp <small>— {nama} dan {link} akan terisi otomatis</small></label>
+      <textarea id="tpl" style="min-height:190px"></textarea>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="bar">
+      <button id="next" class="wa">Kirim ke tamu berikutnya</button>
+      <button id="copyAll" class="ghost">Salin semua (Nama + Link)</button>
+      <button id="reset" class="ghost">Reset status</button>
+      <span id="count" style="color:var(--muted)"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>#</th><th>Nama</th><th>Link</th><th></th></tr></thead>
+      <tbody id="out"></tbody>
+    </table></div>
+    <div id="empty" class="empty">Belum ada tamu. Isi daftar di atas.</div>
+  </div>
+</div>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+$("tpl").value =
+"Assalamu'alaikum Wr. Wb.\n\nKepada Yth.\n{nama}\n\nTanpa mengurangi rasa hormat, kami mengundang Bapak/Ibu/Saudara/i untuk menghadiri acara pernikahan kami, Revan & Resti.\n\nBerikut link undangan kami:\n{link}\n\nMerupakan suatu kehormatan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.\n\nTerima kasih.\nRevan & Resti";
+
+function normPhone(s) {
+  var d = String(s || "").replace(/\D/g, "");
+  if (!d) return "";
+  if (d.indexOf("62") === 0) return d;
+  if (d.charAt(0) === "0") return "62" + d.slice(1);
+  if (d.charAt(0) === "8") return "62" + d;
+  return d;
+}
+function baseUrl() {
+  var b = $("base").value.trim(); if (!b) return "";
+  return b.replace(/[?#].*$/, "").replace(/\/*$/, "/");
+}
+function parse() {
+  return $("names").value.split("\n").map(function (l) {
+    l = l.trim(); if (!l) return null;
+    var i = l.lastIndexOf(","), name = l, phone = "";
+    if (i > -1 && /^[\d\s+\-()]{6,}$/.test(l.slice(i + 1))) { name = l.slice(0, i).trim(); phone = normPhone(l.slice(i + 1)); }
+    return name ? { name: name, phone: phone } : null;
+  }).filter(Boolean);
+}
+var sent = {};
+try { sent = JSON.parse(localStorage.getItem("inv_sent") || "{}") || {}; } catch (e) { sent = {}; }
+function saveSent() { try { localStorage.setItem("inv_sent", JSON.stringify(sent)); } catch (e) {} }
+function keyOf(g) { return g.name + "|" + g.phone; }
+function openWA(g) {
+  sent[keyOf(g)] = 1; saveSent();
+  window.open(waUrl(g), "wa_undangan");   /* nama jendela tetap = memakai satu tab yang sama, bukan banyak tab */
+  render();
+}
+function linkFor(name) { return baseUrl() + "?to=" + encodeURIComponent(name); }
+function waUrl(g) {
+  var text = $("tpl").value.split("{nama}").join(g.name).split("{link}").join(linkFor(g.name));
+  return "https://wa.me/" + g.phone + "?text=" + encodeURIComponent(text);
+}
+function copy(text, btn) {
+  var done = function () { var o = btn.textContent; btn.textContent = "Tersalin ✓"; setTimeout(function () { btn.textContent = o; }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  function fallback() { var t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); }
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+function render() {
+  var list = parse(), body = $("out");
+  body.innerHTML = "";
+  $("empty").style.display = list.length ? "none" : "block";
+  var left = list.filter(function (g) { return !sent[keyOf(g)]; });
+  $("count").textContent = list.length ? list.length + " tamu, " + left.length + " belum dikirim" : "";
+  $("next").textContent = left.length ? "Kirim ke tamu berikutnya (" + left.length + " sisa)" : "Semua sudah dibuka ✓";
+  $("next").disabled = !left.length;
+  list.forEach(function (g, i) {
+    var tr = document.createElement("tr"), link = linkFor(g.name), done = !!sent[keyOf(g)];
+    tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + esc(g.name) + (g.phone ? '<br><small style="color:var(--muted)">+' + g.phone + '</small>' : '') + (done ? '<br><small style="color:var(--wa)">✓ Sudah dibuka</small>' : '') + '</td>' +
+      '<td class="link">' + esc(link) + '</td><td class="act"><button class="ghost">Salin link</button> <button class="wa">' + (done ? "Kirim ulang" : "WhatsApp") + '</button></td>';
+    var b = tr.querySelectorAll("button");
+    b[0].onclick = function () { copy(link, b[0]); };
+    b[1].onclick = function () { openWA(g); };
+    body.appendChild(tr);
+  });
+}
+$("next").onclick = function () {
+  var g = parse().filter(function (x) { return !sent[keyOf(x)]; })[0];
+  if (g) openWA(g);
+};
+$("reset").onclick = function () { if (confirm("Hapus semua tanda 'sudah dibuka'?")) { sent = {}; saveSent(); render(); } };
+$("copyAll").onclick = function () {
+  copy(parse().map(function (g) { return g.name + "\t" + linkFor(g.name); }).join("\n"), $("copyAll"));
+};
+["base", "names", "tpl"].forEach(function (id) { $(id).addEventListener("input", render); });
+render();
+</script>
+</body>
+</html>
